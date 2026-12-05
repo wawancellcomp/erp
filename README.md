@@ -10,20 +10,30 @@ Monorepo Wawancellcomp untuk pengelolaan akun, presensi, tugas, dan operasional 
 - React, Vite, TypeScript strict, npm workspaces, Tailwind CSS, Framer Motion, dan Lucide.
 - Portal owner (`apps/owner`) dan portal karyawan (`apps/staff`) berjalan sebagai aplikasi Vite terpisah.
 - Login Firebase Email/Password; tidak ada pendaftaran publik.
+- Tombol demo tamu Owner dan Staff menggunakan data contoh lokal, bersifat read-only, dan tidak menulis ke Firebase. Portal memulai dalam bahasa Inggris; pilihan EN/ID disimpan pada perangkat.
 - Owner membuat akun staff ber-domain `@wawancellcomp.my.id` memakai Firebase Auth secondary app agar sesi owner tetap aktif.
 - Owner menentukan enam izin operasional pada profil Firestore karyawan.
 - Portal staff menerima perubahan profil/izin melalui listener Firestore real-time dan hanya menampilkan menu yang diizinkan.
+- Owner dan staff memiliki halaman profil untuk foto profil/sampul, titel, kontak, alamat, tanggal lahir, kontak darurat, tautan sosial, dan penggantian kata sandi. Staff juga melihat ringkasan aktivitas; Owner dapat mengubah nama profilnya.
+- Profil tidak menampilkan UID atau hak akses operasional. Staff hanya dapat memperbarui kolom pribadi yang diizinkan Rules; jabatan, email, dan izin tetap dikelola Owner. Foto profil/sampul memakai unsigned upload Cloudinary.
+- Tanggal profil dan tenggat tugas ditampilkan dalam format `dd/mm/yyyy`.
+- Semua kolom kata sandi memiliki tombol tampil/sembunyi, sedangkan form nominal Rupiah menampilkan pemisah ribuan titik.
 - Owner mengatur koordinat toko, radius geofence, dan daftar jenis presensi. Staff melihat jarak GPS langsung dan dapat mencatat presensi hanya saat berada dalam radius yang dikonfigurasi.
 - Presensi staff otomatis terbuka saat GPS berada di dalam radius toko dan masih ada jenis presensi yang belum tercatat hari itu.
-- Owner membuat tugas rutin (harian, mingguan, bulanan, tahunan) atau tugas dadakan untuk karyawan tertentu. Staff mengunggah foto bukti ke Cloudinary dan wajib mengisi catatan.
+- Owner membuat tugas rutin (harian, mingguan, bulanan, tahunan), Tugas Langsung/Ad-hoc Task, atau Rapat satu kali untuk karyawan tertentu, dengan tenggat berupa tanggal/jam, job desk, dan prioritas.
+- Owner dan staff dapat melihat tugas dalam daftar, kalender bulanan, atau kalender mingguan. Item kalender menandai job desk, prioritas, status review, dan tenggat yang dekat atau terlewati; klik item membuka detail tugas/review.
+- Staff mengunggah foto bukti ke Cloudinary dan wajib mengisi catatan. Tugas rutin berulang menurut frekuensi yang dipilih, dihitung mulai dari tenggat pertama.
 - Owner meninjau antrean bukti, menyetujui tugas, atau mengirim catatan revisi yang tampil langsung di portal staff.
+- Modal izin perangkat tampil sekali setelah login pertama pada tiap portal dan dapat dibuka kembali dari topbar. Pengguna dapat menguji izin lokasi, kamera, mikrofon, serta Contact Picker jika tersedia.
 - Modul operasional owner mencakup ledger kas, stok, catatan servis, order pelanggan, dan order supplier. Staff hanya menerima modul yang diizinkan.
+- Staff dengan izin **Kelola Order Pesanan** juga mendapat aplikasi faktur untuk membuat, mencetak/mengekspor PDF, melihat riwayat real-time, dan mengimpor/mengekspor cadangan JSON. Faktur utama tersimpan di Firestore; snapshot JSON lokal diperbarui saat faktur baru pertama kali ditambahkan setiap hari.
+- Data localStorage lama pada origin yang sama digabung satu kali ke Firestore tanpa menimpa nomor faktur yang sudah ada. Karena browser memisahkan penyimpanan antar-domain, ekspor JSON dari domain lama lalu impor pada domain baru untuk memigrasikan data antar-domain.
 - Pembayaran servis/order pelanggan dan penerimaan order supplier memakai Firestore transaction agar ledger kas, ringkasan saldo, order, dan stok diperbarui bersama.
 - DP/cicilan order pelanggan selalu dicatat sebagai kas masuk; stok barang baru dikurangi sekali saat order dari stok toko diserahkan.
 - Owner mengirim notifikasi email EmailJS untuk tugas dadakan dan revisi. Tautan WhatsApp berisi pesan yang sudah diformat tersedia di tugas dadakan dan antrean revisi.
 - Halaman **Panduan & istilah** tersedia dari navigasi owner maupun staff, dengan langkah sesuai peran dan kamus yang dapat dicari.
 - Kedua portal mendukung PWA: dapat dipasang di Android, iOS, dan komputer; aset aplikasi di-cache agar pembukaan berikutnya lebih cepat.
-- Tema gelap/terang, tampilan responsif, sidebar desktop, dan navigasi bawah pada layar kecil.
+- Tema gelap/terang dengan gaya Notion-style yang clean, tampilan responsif, sidebar desktop yang dapat diciutkan menjadi ikon, tombol logout di sidebar/topbar, dan navigasi bawah pada layar kecil.
 - `.env.example` memuat konfigurasi Firebase, Cloudinary unsigned upload, dan EmailJS.
 
 ## Struktur direktori
@@ -37,7 +47,7 @@ apps/
     public/              Ikon PWA, favicon, dan ikon layar utama staff
     src/                 Portal karyawan dan fitur operasional
 packages/
-  shared/                Firebase client, auth, panduan, tipe, transaksi, dan tema
+  shared/                Firebase client, auth, panduan, kalender tugas, izin perangkat, tipe, transaksi, dan tema
 .env.example             Template variabel lingkungan
 .env.local               Konfigurasi lokal (diabaikan Git)
 firestore.rules          Aturan akses profil, presensi, tugas, review, serta operasi berbasis izin
@@ -65,38 +75,19 @@ firestore.rules          Aturan akses profil, presensi, tugas, review, serta ope
 
 ## Setup Firebase awal
 
-1. Di Firebase Console, aktifkan metode **Authentication → Email/Password** dan buat akun owner pertama melalui Firebase Console (bukan melalui UI aplikasi).
-2. Buat Firestore Database. Dapatkan UID akun owner dari Authentication.
-3. Buat dokumen `users/{OWNER_UID}` secara manual di Firestore dengan data seperti berikut:
-
-   ```json
-   {
-     "uid": "OWNER_UID",
-     "email": "EMAIL_OWNER",
-     "name": "NAMA_OWNER",
-     "whatsapp": "NOMOR_WA_OWNER",
-     "role": "Owner",
-     "accountType": "owner",
-     "permissions": {
-       "viewCash": true,
-       "inputCash": true,
-       "manageStock": true,
-       "manageServices": true,
-       "manageOrders": true,
-       "managePurchases": true
-     }
-   }
-   ```
-
-   Ganti nilai placeholder dengan data milik Anda. UID dokumen harus sama dengan UID akun Authentication.
-4. Sebelum memasang `firestore.rules`, ganti `REPLACE_WITH_OWNER_UID` dengan UID owner tersebut. Terapkan aturan melalui Firebase Console → Firestore Database → Rules. Jangan memublikasikan aturan dengan placeholder yang belum diganti.
+1. Di Firebase Console, aktifkan metode **Authentication → Email/Password** dan buat akun owner melalui Firebase Console (bukan melalui UI aplikasi) dengan email `admin@wawancellcomp.my.id`.
+2. Buat Firestore Database. Saat email owner tersebut login, aplikasi otomatis membuat atau memperbarui `users/{uid}`; dokumen UID tidak perlu dibuat manual.
+3. Pastikan `VITE_OWNER_EMAIL=admin@wawancellcomp.my.id` ada di `.env.local`. Untuk GitHub Pages, tambahkan nilai yang sama sebagai Actions Variable `VITE_OWNER_EMAIL`.
+4. Terapkan `firestore.rules` melalui Firebase Console → Firestore Database → Rules. Fungsi `isOwner()` mengenali UID owner lama dan email Auth `admin@wawancellcomp.my.id`; jika email owner diganti, samakan nilainya di `.env.local`, GitHub Actions Variables, dan `firestore.rules`. Rules terbaru juga mengizinkan field tugas (termasuk Rapat) dan pembaruan profil pribadi staff, serta mengizinkan faktur dikelola Owner dan staff dengan izin **Kelola Order Pesanan**. Publikasikan Rules terbaru agar akses tersebut tersedia.
    Alternatif melalui Firebase CLI setelah memilih project yang benar: `firebase deploy --only firestore:rules --project <FIREBASE_PROJECT_ID>`. File `firebase.json` mengarahkan CLI ke `firestore.rules`.
 5. Login owner dari portal `/` lokal, tambahkan akun karyawan dengan alamat email domain yang sesuai, dan pilih hak aksesnya.
 6. Di **Presensi & lokasi**, atur koordinat/radius dan jenis presensi. Tombol ambil lokasi memerlukan izin geolokasi browser.
-7. Di **Manajemen tugas**, pilih karyawan dan frekuensi. Staff dapat login dari portal di port `5174`, lalu mengirim foto bukti beserta catatan.
+7. Di **Manajemen tugas**, pilih karyawan, frekuensi, prioritas, tanggal, dan waktu tenggat pertama. Staff dapat login dari portal di port `5174`, melihat tugas pada daftar/kalender, lalu mengirim foto bukti beserta catatan.
 8. Buat Cloudinary **unsigned upload preset**. Batasi preset hanya untuk gambar, tetapkan batas ukuran (aplikasi menerima hingga 10 MB), serta batasi transformasi dan folder sesuai kebijakan usaha.
 9. Buat template EmailJS dengan parameter template `to_email`, `to_name`, `subject`, `message`, `task_title`, `task_details`, dan `notification_type`. Tambahkan alamat `@wawancellcomp.my.id` sebagai penerima yang diizinkan pada konfigurasi EmailJS jika template membatasi penerima.
 10. Buka **Operasional** sebagai owner untuk membuat transaksi kas, barang, servis, order pelanggan, dan order supplier. Pada staff, modul mengikuti izin yang tersimpan di profil karyawan.
+
+Jika pembuatan tugas menampilkan **Missing or insufficient permissions**, periksa Rules yang sedang aktif di Firebase Console. Email akun harus cocok dengan `isOwner()` dan Rules yang diterbitkan harus mengizinkan field tugas `dueAt`, `priority`, `assignedToRole`, serta jenis `routine`, `adHoc`, dan `meeting`. File lokal `firestore.rules` saja tidak mengubah Rules yang aktif di Firebase.
 
 ## Data operasional dan sinkronisasi
 
@@ -107,13 +98,13 @@ firestore.rules          Aturan akses profil, presensi, tugas, review, serta ope
 - `purchaseOrders` menyimpan detail pembelian supplier. Ketika ditandai **Diterima**, biaya dicatat sebagai kas keluar dan stok ditambah secara atomik.
 - UI menggunakan Firestore transaction dengan ID event untuk mencegah duplikasi saat event yang sama diproses kembali. Rules juga membatasi perubahan ledger, saldo, dan stok yang terkait transaksi.
 
-Firestore Rules membatasi daftar profil hanya untuk UID owner yang dikonfigurasi. Staff hanya dapat mengakses data modul sesuai izin; mengubah navigasi UI tidak memberi akses tanpa izin Firestore. Staff dapat membaca ledger dan saldo hanya dengan izin **Lihat Saldo/Omzet Kas**; izin **Input Kas** saja hanya membuka pencatatan manual. API key Firebase di frontend bukan rahasia; perlindungan data bergantung pada Authentication dan Firestore Rules yang benar.
+Firestore Rules membatasi akses owner berdasarkan email Auth yang dikonfigurasi. Staff hanya dapat mengakses data modul sesuai izin; mengubah navigasi UI tidak memberi akses tanpa izin Firestore. Staff dapat membaca ledger dan saldo hanya dengan izin **Lihat Saldo/Omzet Kas**; izin **Input Kas** saja hanya membuka pencatatan manual. API key Firebase di frontend bukan rahasia; perlindungan data bergantung pada Authentication dan Firestore Rules yang benar.
 
 Geofencing berjalan di browser: lokasi dihitung dengan Geolocation API dan Haversine, lalu diverifikasi UI sebelum pengiriman. Aplikasi statis di GitHub Pages dan Firebase Spark tidak memiliki backend tepercaya untuk membuktikan bahwa koordinat GPS tidak dipalsukan; jangan gunakan hasil ini sebagai verifikasi anti-kecurangan atau kontrol payroll tanpa backend yang tepercaya. Foto bukti unsigned Cloudinary juga menggunakan preset publik, jadi batasi preset di Cloudinary Console.
 
 ## Build dan GitHub Pages
 
-GitHub Pages hanya menyajikan file statis. Workflow `.github/workflows/deploy.yml` membangun portal ke `/owner/` dan `/staff/`, memverifikasi jalur asset dan menyertakan `CNAME` di artifact sebelum deploy ke domain kustom.
+GitHub Pages hanya menyajikan file statis. Workflow `.github/workflows/deploy.yml` otomatis membangun portal ke `/owner/` dan `/staff/`, merakit hasilnya menjadi satu artifact beserta `CNAME` untuk `erp.wawancellcomp.my.id`, lalu deploy setiap push ke branch `main`. Workflow juga dapat dijalankan manual dari tab **Actions**.
 
 ### Konfigurasi `.env.local`
 
@@ -127,6 +118,7 @@ Variabel yang dibaca pada build:
 | `VITE_FIREBASE_STORAGE_BUCKET` | Bucket proyek Firebase |
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | Sender ID Web App Firebase |
 | `VITE_FIREBASE_APP_ID` | ID Web App Firebase |
+| `VITE_OWNER_EMAIL` | Email Firebase Auth yang mendapat akses owner; samakan dengan `firestore.rules` |
 | `VITE_CLOUDINARY_CLOUD_NAME` | Cloud name Cloudinary untuk foto bukti |
 | `VITE_CLOUDINARY_UPLOAD_PRESET` | Unsigned preset Cloudinary yang dibatasi |
 | `VITE_EMAILJS_SERVICE_ID` | Email service EmailJS (owner) |
@@ -143,16 +135,16 @@ Firebase API key, Cloudinary unsigned preset, dan EmailJS public key memang digu
 
 1. Push monorepo ke repository GitHub dengan branch utama bernama `main`.
 2. Pada repository, buka **Settings → Pages**, lalu pilih **GitHub Actions** sebagai build and deployment source.
-3. Buka **Settings → Secrets and variables → Actions → Variables**, lalu tambahkan variabel berikut dengan nilai dari `.env.local`: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_CLOUDINARY_CLOUD_NAME`, `VITE_CLOUDINARY_UPLOAD_PRESET`, `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID`, dan `VITE_EMAILJS_PUBLIC_KEY`.
+3. Buka **Settings → Secrets and variables → Actions → Variables**, lalu tambahkan variabel berikut dengan nilai dari `.env.local`: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_OWNER_EMAIL`, `VITE_CLOUDINARY_CLOUD_NAME`, `VITE_CLOUDINARY_UPLOAD_PRESET`, `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID`, dan `VITE_EMAILJS_PUBLIC_KEY`.
 4. Push ke `main` atau jalankan workflow **Deploy Wawancellcomp to GitHub Pages** secara manual di tab **Actions**.
 5. Untuk domain kustom, record DNS `CNAME` host `erp` harus mengarah ke `wawancellcomp.github.io`. Tambahkan `erp.wawancellcomp.my.id` pada **Settings → Pages → Custom domain** repository; root `CNAME` disalin ke artifact deploy.
 6. Setelah workflow berhasil, portal tersedia pada `https://erp.wawancellcomp.my.id/owner/` dan `https://erp.wawancellcomp.my.id/staff/`.
-7. Tambahkan `erp.wawancellcomp.my.id` ke **Firebase Authentication → Settings → Authorized domains**. Pastikan Firestore Rules sudah diterapkan dan UID owner sudah benar sebelum digunakan.
+7. Tambahkan `erp.wawancellcomp.my.id` ke **Firebase Authentication → Settings → Authorized domains**. Pastikan Firestore Rules sudah diterapkan dan `VITE_OWNER_EMAIL` cocok dengan email owner yang digunakan.
 8. Buka URL HTTPS di perangkat. Android/desktop bisa memilih **Install app** dari menu browser. Di iOS/iPadOS, buka dengan Safari → **Bagikan** → **Tambahkan ke Layar Utama**.
 
 Setiap portal memiliki manifest dan ikon sendiri. Service worker menyimpan aset statis untuk mempercepat pembukaan berikutnya; transaksi dan data tetap memerlukan koneksi internet ke Firebase. Jangan mengandalkan cache PWA sebagai penyimpanan offline untuk laporan kas.
 
-Firebase Auth tetap menjadi layanan backend gratis pada paket Spark; deploy GitHub Pages tidak menjalankan backend server. Pastikan domain GitHub Pages ditambahkan pada daftar authorized domains Firebase Authentication. Firestore Rules harus sudah diterapkan dan UID owner telah disetel.
+Firebase Auth tetap menjadi layanan backend gratis pada paket Spark; deploy GitHub Pages tidak menjalankan backend server. Pastikan `erp.wawancellcomp.my.id` ditambahkan pada daftar authorized domains Firebase Authentication. Firestore Rules harus sudah diterapkan dan email owner telah disetel.
 
 ## Kamus istilah
 
